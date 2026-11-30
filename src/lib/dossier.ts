@@ -38,7 +38,8 @@ import {
 	type CoreNostrEvent,
 	type NostrEvent,
 	type OverlayState,
-	type Resolution
+	type Resolution,
+	type TrustProvider
 } from '$lib/fabric';
 import { deriveFallbackTitle, type ProductCard } from '$lib/pipeline/cards';
 import { subjectTitleOf, type NodeTile } from '$lib/graph/subject-graph';
@@ -411,14 +412,14 @@ function admittedViaOf(
 	coreEvents: CoreNostrEvent[],
 	cards: ProductCard[],
 	tiles: ReadonlyMap<string, NodeTile>,
-	isTrusted: ((pubkey: string) => boolean) | undefined
+	trust: TrustProvider | undefined
 ): AdmittedVia | null {
 	// No provider means the default (unfiltered) admission view — nothing was
 	// "reached through" a binding. A directly trusted record is the same case.
-	if (isTrusted === undefined || isTrusted(subject.pubkey)) return null;
+	if (trust === undefined || trust.isTrusted(subject.pubkey)) return null;
 	for (const event of coreEvents) {
 		if (scrutinyEventType(event) !== 'binding') continue;
-		if (!isTrusted(event.pubkey)) continue;
+		if (!trust.isTrusted(event.pubkey)) continue;
 		const endpoints = bindingEndpoints(event);
 		if (endpoints === undefined) continue;
 		if (endpoints.rootId !== subjectId && endpoints.linkId !== subjectId) continue;
@@ -433,16 +434,21 @@ function admittedViaOf(
 	return null;
 }
 
-/** The drawer's data contract. `events` is the session's admitted set (the
+/** The drawer's data contract. `events` is the session's observed set (the
  * store, never the facet-filtered view — ADR 0001); `cards` is the
- * interpretations cache's materialized face. Returns null when the subject
- * is not in the admitted set at all. */
+ * interpretations cache's materialized face. `trust` is fabric's BRANDED
+ * `TrustProvider` (D16), not a `Pick` of it: the brand is what makes
+ * `{ isTrusted: trust.isTrusted }` fail to typecheck, so a detached method
+ * cannot reach `isTrusted`'s private fields again (issue #219). Admission
+ * decides the reason strip, not whether the dossier renders — a restored
+ * Selection outside the trusted view still renders (CONTEXT). Returns null
+ * only when the subject is not in the observed set at all. */
 export function deriveDossier(
 	subjectId: string,
 	events: NostrEvent[],
 	cards: ProductCard[],
 	tiles: ReadonlyMap<string, NodeTile> = new Map(),
-	isTrusted?: (pubkey: string) => boolean
+	trust?: TrustProvider
 ): Dossier | null {
 	const subject = events.find((e) => e.id === subjectId);
 	if (subject === undefined) return null;
@@ -477,7 +483,7 @@ export function deriveDossier(
 		coreEvents,
 		cards,
 		tiles,
-		isTrusted
+		trust
 	);
 
 	return {
