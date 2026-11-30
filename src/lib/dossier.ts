@@ -412,7 +412,7 @@ function admittedViaOf(
 	coreEvents: CoreNostrEvent[],
 	cards: ProductCard[],
 	tiles: ReadonlyMap<string, NodeTile>,
-	trust: Pick<TrustProvider, 'isTrusted'> | undefined
+	trust: TrustProvider | undefined
 ): AdmittedVia | null {
 	// No provider means the default (unfiltered) admission view — nothing was
 	// "reached through" a binding. A directly trusted record is the same case.
@@ -434,18 +434,21 @@ function admittedViaOf(
 	return null;
 }
 
-/** The drawer's data contract. `events` is the session's admitted set (the
+/** The drawer's data contract. `events` is the session's observed set (the
  * store, never the facet-filtered view — ADR 0001); `cards` is the
- * interpretations cache's materialized face. `trust` is the admission oracle
- * object (never a detached method); callers only derive subjects that
- * survived the trusted view. Returns null when the subject is not in the
- * admitted set at all. */
+ * interpretations cache's materialized face. `trust` is fabric's BRANDED
+ * `TrustProvider` (D16), not a `Pick` of it: the brand is what makes
+ * `{ isTrusted: trust.isTrusted }` fail to typecheck, so a detached method
+ * cannot reach `isTrusted`'s private fields again (issue #219). Admission
+ * decides the reason strip, not whether the dossier renders — a restored
+ * Selection outside the trusted view still renders (CONTEXT). Returns null
+ * only when the subject is not in the observed set at all. */
 export function deriveDossier(
 	subjectId: string,
 	events: NostrEvent[],
 	cards: ProductCard[],
 	tiles: ReadonlyMap<string, NodeTile> = new Map(),
-	trust?: Pick<TrustProvider, 'isTrusted'>
+	trust?: TrustProvider
 ): Dossier | null {
 	const subject = events.find((e) => e.id === subjectId);
 	if (subject === undefined) return null;

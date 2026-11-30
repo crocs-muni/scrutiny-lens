@@ -45,7 +45,13 @@
 	import { chat } from '$lib/chat.svelte';
 	import type { ProviderOverrideInput } from '$lib/ai/provider';
 	import { bestIdentifier } from '$lib/ai/projector';
-	import { scrutinyEventType, subjectGrounding, type NostrEvent } from '$lib/fabric';
+	import { subjectGrounding, type NostrEvent } from '$lib/fabric';
+	import {
+		hiddenEventCount,
+		hiddenRecordCount,
+		selectionOutsideTrust,
+		trustedViewEmpty
+	} from '$lib/session-truth';
 	import { searchTallyLabel, showsStageWait } from '$lib/trace';
 
 	let centerHeight = $state(0);
@@ -217,40 +223,44 @@
 		];
 	});
 	const cohort = $derived(viewCards.length === 0 ? '' : cohortLine(viewCards, viewEvents));
-	/** Records (not bindings/patches/deletions) the trusted view hides —
-	 * the number the scope line and empty states stand behind. */
+	/** Every observed event the trusted view hides — spec §3's results
+	 * header count (`$lib/session-truth`, same number on both surfaces). */
 	const outsideTrust = $derived(
-		(investigation.result?.admitted ?? []).filter((event) => {
-			const type = scrutinyEventType(event);
-			return (
-				(type === 'product' || type === 'metadata') && !investigation.admittedIds.has(event.id)
-			);
-		}).length
+		hiddenEventCount(investigation.result?.admitted ?? [], investigation.admittedIds)
 	);
-	const outsideTrustView = $derived(
+	/** Product/metadata records the view hides — what the session surface
+	 * counts, because it is what its canvas could draw. */
+	const outsideTrustRecords = $derived(
+		hiddenRecordCount(investigation.result?.admitted ?? [], investigation.admittedIds)
+	);
+	/** The session owns drawable records but the trusted view admits none:
+	 * the canvas is empty for admission, not for eviction (issue #219). */
+	const sessionTrustedEmpty = $derived(
 		investigation.sessionId === shell.session?.id &&
-			investigation.admittedEvents.length === 0 &&
-			outsideTrust > 0
+			trustedViewEmpty(investigation.result?.admitted ?? [], investigation.admittedIds)
 	);
-	/** The selected record itself, not the session, is outside the view — the
-	 * drawer needs its own reason for a null dossier (issue #219). */
+	/** Observed by THIS session but hidden by the view: the drawer names
+	 * admission as the reason and still renders the dossier (CONTEXT). A
+	 * selection outside the observed set is absent, not admission. */
 	const selectedOutsideTrust = $derived(
-		investigation.selectedEventId !== null &&
-			!investigation.admittedIds.has(investigation.selectedEventId)
+		selectionOutsideTrust(
+			investigation.result?.admitted ?? [],
+			investigation.admittedIds,
+			investigation.selectedEventId
+		)
 	);
 
 	// — Dossier derivations (#29a) —
 	// Store-level selection (ADR 0001): the dossier resolves against the
-	// full admitted set, so facet filtering can never make evidence vanish.
+	// observed set, so facet filtering can never make evidence vanish.
+	// Admission is not a filter either: a restored Selection whose record is
+	// outside the trusted view still renders, with the reason named by the
+	// drawer (CONTEXT, issue #219). deriveDossier returns null only when the
+	// subject is absent from the observed set.
 	const dossier = $derived.by(() => {
 		const id = investigation.selectedEventId;
 		const session = investigation.result;
 		if (id === null || session === null) return null;
-		// A stale selection outside the trusted view must not derive a dossier:
-		// the session surface has hidden that record (issue #219).
-		if (!investigation.admittedIds.has(id)) return null;
-		// The branded provider's isTrusted is already bound; one admission
-		// convention with computeAdmission (issue #219).
 		return deriveDossier(
 			id,
 			session.admitted,
@@ -274,6 +284,11 @@
 	const selectionHidden = $derived(
 		dossier !== null && hiddenByFilters(investigation.selectedEventId)
 	);
+	/** A filter banner is only honest when admission is not the reason:
+	 * the visible set already excludes a trust-hidden record, so the
+	 * "hidden by the current filter" line would offer a clear that cannot
+	 * restore it (review finding — both states read as one). */
+	const selectionFiltered = $derived(selectionHidden && !selectedOutsideTrust);
 	/** The results ring follows the CARD (the graph anchor), not the drawer
 	 * selection. A filtered-out anchor gets its own announcement, separate
 	 * from the selected event's banner in the drawer. */
@@ -946,7 +961,7 @@
 												</button>
 											</span>
 										{/if}
-										{#if selectionHidden}
+										{#if selectionFiltered}
 											<!-- the filtering surface owns its half of the
 												announcement (ruling 11): a filtered-out
 												selection is stated where it happened. -->
@@ -1066,8 +1081,10 @@
 							surface, so the failed-hint degradation lives here too —
 							same dismissible lane as the results surface. -->
 						{@render note(shareNote !== '', 'share-hints', shareNote)}
-						{#if outsideTrust > 0 && !outsideTrustView}
-							<!-- Partial trust still states its scope above the graph. -->
+						{#if outsideTrust > 0 && !sessionTrustedEmpty}
+							<!-- Partial trust still states its scope above the graph.
+							     The count is every hidden event (spec §3, same number
+							     the results header reports), never a silent subset. -->
 							<p class="shrink-0 px-1 pb-1 font-mono text-[11px] tabular-nums text-ink-2">
 								{outsideTrust} outside the trusted view ·
 								<button
@@ -1079,20 +1096,21 @@
 								</button>
 							</p>
 						{/if}
-						{#if outsideTrustView}
-							<!-- The session counterpart of ResultsEmpty: the run exists,
-							     but every record is outside the trusted view. Never a
-							     blank canvas and never a fabricated "no evidence". -->
+						{#if sessionTrustedEmpty}
+							<!-- The session counterpart of ResultsEmpty: records are
+							     observed, but none of the drawable ones is admitted.
+							     Never a blank canvas and never a fabricated "no
+							     evidence" (spec §2). -->
 							<div
 								data-session-trusted-empty
 								class="m-auto flex max-w-72 flex-col items-center gap-3 text-center"
 							>
-								<p class="text-[13px] leading-relaxed text-ink-2">
-									No records in this session are inside the trusted view.
+								<p role="status" class="text-[13px] leading-relaxed text-ink-2">
+									No products or linked records in this session are inside the trusted view.
 								</p>
 								<p class="font-mono text-[11.5px] tabular-nums text-ink-3">
-									<span data-outside-count>{outsideTrust}</span>
-									{outsideTrust === 1 ? ' record sits' : ' records sit'} outside the trusted view.
+									<span data-outside-count>{outsideTrustRecords}</span>
+									{outsideTrustRecords === 1 ? ' record sits' : ' records sit'} outside the trusted view.
 								</p>
 								<button
 									type="button"
@@ -1171,8 +1189,8 @@
 				height={Math.min(shell.drawerHeight, drawerMax)}
 				maxHeight={drawerMax}
 				{dossier}
-				hiddenByFilter={selectionHidden}
-				outsideTrustView={selectedOutsideTrust}
+				hiddenByFilter={selectionFiltered}
+				selectionOutsideTrust={selectedOutsideTrust}
 				onSelect={openDossier}
 				onClearFilters={() => investigation.clearFacets()}
 				onClearSelection={clearSelection}
@@ -1191,7 +1209,7 @@
 			onToggle={() => shell.toggleChat()}
 			unread={chat.unseen}
 			grounded={chatGrounded}
-			outsideTrustView={outsideTrustView}
+			trustedViewEmpty={sessionTrustedEmpty}
 			onSend={askChat}
 			onOpenDossier={openDossier}
 		/>

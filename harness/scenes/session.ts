@@ -42,9 +42,15 @@ export function sessionScenes(): Scene[] {
 				if (!Number.isInteger(count) || count <= 0) {
 					throw new Error(`outside-the-trusted-view count is ${count}`);
 				}
+				// CONTEXT: a restored Selection still renders its dossier, with
+				// the reason named. The share selects its root, so the drawer
+				// must show both the admission strip and the dossier body.
+				await page.locator('[data-selection-outside-trust]').waitFor();
+				const drawer = page.getByRole('region', { name: 'Detail drawer' });
+				await drawer.getByText(CHAINS_TAG, { exact: false }).first().waitFor();
 			},
 			expect: [
-				'No records in this session are inside the trusted view.',
+				'No products or linked records in this session are inside the trusted view.',
 				'outside the trusted view'
 			]
 		}

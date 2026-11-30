@@ -63,17 +63,13 @@ export function decodeShareLink(neventText: string): SharePointer {
 	return { id, relays: relays ?? [], author, kind };
 }
 
-/**
- * Builds both share channels for one event. `seenOn` is the event's
- * recorded seen-on relay list (seenOnRelays); at most 3 become hints
- * (spec §8) and they are passed through in first-observed order.
- * `base` is import.meta.env.BASE_URL, which always ends in '/' — so the
- * URL works identically for root-mounted and path-mounted deploys.
+/** The bare nevent code for one event — the share channels' common half.
+ * `seenOn` is the event's recorded seen-on relay list (seenOnRelays); at
+ * most 3 become hints (spec §8), passed through in first-observed order.
  *
  * The subject is ONLY the three nevent fields (id/pubkey/kind — F5a): a
  * full NostrEvent would advertise a false dependency on fields this
- * function never reads.
- */
+ * function never reads. */
 export function encodeShareNevent(
 	subject: { id: string; pubkey: string; kind: number },
 	seenOn: string[]
@@ -86,6 +82,11 @@ export function encodeShareNevent(
 	});
 }
 
+/**
+ * Builds both share channels for one event. `base` is
+ * import.meta.env.BASE_URL, which always ends in '/' — so the URL works
+ * identically for root-mounted and path-mounted deploys.
+ */
 export function buildShareLinks(
 	subject: { id: string; pubkey: string; kind: number },
 	seenOn: string[]

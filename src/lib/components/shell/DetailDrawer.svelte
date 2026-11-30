@@ -71,9 +71,11 @@
 		/** Visible twin of the Esc first step: clear the drawer subject while
 		 * the graph anchor stays (#29b ruling 7, issue #142 review). */
 		onClearSelection?: () => void;
-		/** A selection exists but it is outside the trusted view: the null
-		 * dossier is admission, not "nothing selected" (issue #219). */
-		outsideTrustView?: boolean;
+		/** The selection is observed by this session but the trusted view
+		 * hides it: the dossier still renders and the drawer names admission
+		 * as the reason (CONTEXT — never silent, never a null dossier for a
+		 * restored Selection). */
+		selectionOutsideTrust?: boolean;
 		onToggle: () => void;
 		onResize: (next: number) => void;
 	}
@@ -87,7 +89,7 @@
 		onSelect,
 		onClearFilters,
 		onClearSelection,
-		outsideTrustView = false,
+		selectionOutsideTrust = false,
 		onToggle,
 		onResize
 	}: Props = $props();
@@ -320,12 +322,23 @@
 			</div>
 		{/if}
 
+		{#if selectionOutsideTrust}
+			<!-- CONTEXT: a restored Selection still renders its dossier, with
+			     the reason named. The strip names admission; the body below
+			     stays the full dossier. -->
+			<div
+				data-selection-outside-trust
+				role="status"
+				class="mb-2 flex items-center gap-2 rounded-[8px] border border-line bg-inset px-2.5 py-1.5 font-mono text-[11px] text-ink-2"
+			>
+				outside the trusted view
+			</div>
+		{/if}
+
 		{#if dossier === null}
 			<!-- ruling 7: one honest line, section bar above stays constant. -->
 			<p class="max-w-md font-mono text-[11.5px] leading-relaxed text-ink-3">
-				{outsideTrustView
-					? 'this record is outside the trusted view'
-					: 'select a result to open its dossier'}
+				select a result to open its dossier
 			</p>
 		{:else if active === 'summary'}
 			<div class="flex items-center gap-2.5">
